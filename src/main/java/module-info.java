@@ -4,8 +4,6 @@ module edu.image.majic {
     requires opencv;
     requires java.desktop;
     requires jdk.jshell;
-    requires java.sql;
-    requires com.drew.metadata;
     requires javafx.base;
 
 

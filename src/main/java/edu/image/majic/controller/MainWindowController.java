@@ -1,21 +1,13 @@
 package edu.image.majic.controller;
 
 import edu.image.majic.model.ImageModel;
-import edu.image.majic.util.ColorChannel;
 import edu.image.majic.util.ImageUtils;
-import edu.image.majic.view.MetadataTableRow;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
-import javafx.collections.FXCollections;
-import javafx.collections.ObservableList;
-import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
-import javafx.scene.chart.AreaChart;
-import javafx.scene.chart.XYChart;
 import javafx.scene.control.*;
-import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.ScrollEvent;
@@ -26,18 +18,10 @@ import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfInt;
 import org.opencv.imgcodecs.Imgcodecs;
-import org.opencv.imgproc.Imgproc;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.HashMap;
-import java.util.List;
-
-import static edu.image.majic.util.HistogramUtils.calculateHistogramChartSeries;
-import static edu.image.majic.util.ImageUtils.addImageColorModelToMetadata;
-import static edu.image.majic.util.ImageUtils.addImageParamsToMetadata;
-import static edu.image.majic.util.MetadataUtils.fillImageMetadataHashmap;
 
 public class MainWindowController {
 
@@ -50,17 +34,6 @@ public class MainWindowController {
     private ImageView imageView;
     @FXML
     private ScrollPane imageScrollPane;
-
-    @FXML
-    private ComboBox<String> histogramChannelCombo;
-    @FXML
-    private AreaChart<Number, Number> histogramChart;
-    @FXML
-    private TableView<MetadataTableRow> metadataTableView;
-    @FXML
-    private TableColumn<MetadataTableRow, String> metadataParameterColumn;
-    @FXML
-    private TableColumn<MetadataTableRow, String> metadataValueColumn;
 
 
     private final ImageModel imageModel = new ImageModel();
@@ -89,31 +62,6 @@ public class MainWindowController {
                 zoomImage(delta);
             }
         });
-
-        histogramChannelCombo.getItems().addAll("All (Luminance)",
-//                "All (Comparison)",
-                "Red", "Green", "Blue");
-        histogramChannelCombo.getSelectionModel().selectFirst();
-
-        metadataParameterColumn.setCellValueFactory(new PropertyValueFactory<>("paramName"));
-        metadataValueColumn.setCellValueFactory(new PropertyValueFactory<>("paramValue"));
-        metadataValueColumn.setCellFactory(col -> new TableCell<>() {
-            private final Tooltip tooltip = new Tooltip();
-            @Override
-            protected void updateItem(String item, boolean empty) {
-                super.updateItem(item, empty);
-                if (empty || item == null || item.isEmpty()) {
-                    setText(null);
-                    setTooltip(null);
-                } else {
-                    setText(item);
-                    tooltip.setText(item);
-                    setTooltip(tooltip);
-                }
-            }
-        });
-        var tableItems = fillMetadataTableRows();
-        metadataTableView.setItems(tableItems);
     }
 
     @FXML
@@ -143,11 +91,6 @@ public class MainWindowController {
 
 
     @FXML
-    public void onHistogramChannelChanged() {
-        updateHistogram();
-    }
-
-    @FXML
     public void onResetAll() {
         imageModel.reset();
         resetUiControls();
@@ -163,6 +106,7 @@ public class MainWindowController {
         fitImageToViewport();
         centerImageToViewport();
     }
+
     @FXML
     public void onRotateRight() {
         imageModel.rotateRight();
@@ -187,8 +131,6 @@ public class MainWindowController {
                 displayMatImage(imageModel.getCurrentMat());
                 fitImageToViewport();
                 centerImageToViewport();
-                updateHistogram();
-                updateMetadataTableView(selectedFile, imageModel.getCurrentMat());
                 resetUiControls();
             }
         }
@@ -458,103 +400,10 @@ public class MainWindowController {
         Mat mat = imageModel.getCurrentMat();
         if (mat == null) return;
         displayMatImage(mat);
-        updateHistogram();
-    }
-
-    @FXML
-    public void updateHistogram() {
-        Mat currentMat = imageModel.getCurrentMat();
-        if (currentMat == null || currentMat.empty()) return;
-
-        histogramChart.getData().clear();
-
-        int channelsCount = currentMat.channels();
-        if (channelsCount == 4 && !histogramChannelCombo.getItems().contains("Alpha")) {
-            histogramChannelCombo.getItems().add("Alpha");
-        } else if (channelsCount == 3) {
-            histogramChannelCombo.getItems().remove("Alpha");
-        }
-
-        histogramChart.getData().clear();
-        String selectedMode = histogramChannelCombo.getSelectionModel().getSelectedItem();
-
-        if (channelsCount >= 3) {
-            switch (selectedMode) {
-                case "Red" ->
-                        histogramChart.getData().add(calculateHistogramChartSeries(currentMat, ColorChannel.RED, "Red"));
-                case "Green" ->
-                        histogramChart.getData().add(calculateHistogramChartSeries(currentMat, ColorChannel.GREEN, "Green"));
-                case "Blue" ->
-                        histogramChart.getData().add(calculateHistogramChartSeries(currentMat, ColorChannel.BLUE, "Blue"));
-                case "Alpha" -> {
-                    if (channelsCount == 4) {
-                        histogramChart.getData().add(calculateHistogramChartSeries(currentMat, ColorChannel.ALPHA, "Alpha"));
-                    }
-                }
-                case "All (Comparison)" -> {
-                    XYChart.Series<Number, Number> redSeries = calculateHistogramChartSeries(currentMat, ColorChannel.RED, "Red");
-                    XYChart.Series<Number, Number> greenSeries = calculateHistogramChartSeries(currentMat, ColorChannel.GREEN, "Green");
-                    XYChart.Series<Number, Number> blueSeries = calculateHistogramChartSeries(currentMat, ColorChannel.BLUE, "Blue");
-                    histogramChart.getData().addAll(blueSeries, greenSeries, redSeries);
-                }
-                default -> {
-                    Mat grayMat = new Mat();
-                    if (channelsCount == 4) {
-                        Imgproc.cvtColor(currentMat, grayMat, Imgproc.COLOR_BGRA2GRAY);
-                    } else {
-                        Imgproc.cvtColor(currentMat, grayMat, Imgproc.COLOR_BGR2GRAY);
-                    }
-                    histogramChart.getData().add(calculateHistogramChartSeries(grayMat, ColorChannel.BLUE, "Luminance")); //BLUE = channel 0
-                    grayMat.release();
-                }
-            }
-        } else if (channelsCount == 1) {
-            histogramChart.getData().add(calculateHistogramChartSeries(currentMat, ColorChannel.BLUE, "Grayscale")); //BLUE = channel 0
-        }
-    }
-
-    private ObservableList<MetadataTableRow> fillMetadataTableRows() {
-        ObservableList<MetadataTableRow> metadataItems = FXCollections.observableArrayList();
-        metadataItems.add(new MetadataTableRow("Camera manufacturer", ""));
-        metadataItems.add(new MetadataTableRow("Camera model", ""));
-//        metadataItems.add(new MetadataTableRow("Lens manufacturer", ""));
-        metadataItems.add(new MetadataTableRow("Lens model", ""));
-        metadataItems.add(new MetadataTableRow("Lens specification", ""));
-        metadataItems.add(new MetadataTableRow("Exposure Time", ""));
-        metadataItems.add(new MetadataTableRow("F-Number (Aperture)", ""));
-        metadataItems.add(new MetadataTableRow("ISO Speed", ""));
-        metadataItems.add(new MetadataTableRow("Focal length", ""));
-        metadataItems.add(new MetadataTableRow("Focal length (35-mm equivalent)", ""));
-        metadataItems.add(new MetadataTableRow("Editing software", ""));
-        metadataItems.add(new MetadataTableRow("Date/Time", ""));
-        metadataItems.add(new MetadataTableRow("File name", ""));
-        metadataItems.add(new MetadataTableRow("File type", ""));
-        metadataItems.add(new MetadataTableRow("File size", ""));
-        metadataItems.add(new MetadataTableRow("Last modified", ""));
-        metadataItems.add(new MetadataTableRow("Width", ""));
-        metadataItems.add(new MetadataTableRow("Height", ""));
-        metadataItems.add(new MetadataTableRow("Color depth", ""));
-        metadataItems.add(new MetadataTableRow("Color model", ""));
-        metadataItems.add(new MetadataTableRow("Color space", ""));
-        metadataItems.add(new MetadataTableRow("Color transform", ""));
-        return metadataItems;
-    }
-
-    private void updateMetadataTableView(File file, Mat image) {
-        HashMap<String, String> metadataHashMap = new HashMap<>();
-        fillImageMetadataHashmap(metadataHashMap, file);
-        addImageParamsToMetadata(metadataHashMap, image);
-        addImageColorModelToMetadata(metadataHashMap, file);
-        List<MetadataTableRow> rows = metadataTableView.getItems();
-        for (MetadataTableRow row : rows) {
-            String parameter = row.getParamName();
-            String value = metadataHashMap.get(parameter);
-            row.setParamValue(value != null ? value : "");
-        }
     }
 
 
-    private void resetUiControls(){
+    private void resetUiControls() {
         grayscaleButton.setDisable(false);
     }
 

@@ -67,6 +67,10 @@ public class ImageModel {
         return currentMat;
     }
 
+    public void setCurrentMat(Mat currentMat) {
+        this.currentMat = currentMat;
+    }
+
     public File getCurrentFile() {
         return currentFile;
     }
@@ -76,6 +80,8 @@ public class ImageModel {
         if (originalMat != null) {
             currentMat.release();
             currentMat = originalMat.clone();
+        } else {
+            currentMat = new Mat();
         }
     }
 

@@ -1,10 +1,13 @@
 package edu.image.majic.controller;
 
 import edu.image.majic.model.ImageModel;
+import edu.image.majic.processor.ImageSimilaritySIFTProcessor;
+import edu.image.majic.processor.VideoBackgroundProcessor;
 import edu.image.majic.util.ImageUtils;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -22,6 +25,7 @@ import org.opencv.imgcodecs.Imgcodecs;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.List;
 
 public class MainWindowController {
 
@@ -35,7 +39,11 @@ public class MainWindowController {
     @FXML
     private ScrollPane imageScrollPane;
 
+    @FXML
+    private ImageView imageViewVideo;
 
+    private final ImageSimilaritySIFTProcessor siftProcessor = new ImageSimilaritySIFTProcessor();
+    private final VideoBackgroundProcessor videoProcessor = new VideoBackgroundProcessor();
     private final ImageModel imageModel = new ImageModel();
 
     private final DoubleProperty currentImageZoomProperty = new SimpleDoubleProperty(1.0);
@@ -62,6 +70,8 @@ public class MainWindowController {
                 zoomImage(delta);
             }
         });
+
+        imageViewVideo.imageProperty().bind(videoProcessor.currentFrameProperty());
     }
 
     @FXML
@@ -94,6 +104,9 @@ public class MainWindowController {
     public void onResetAll() {
         imageModel.reset();
         resetUiControls();
+
+        siftProcessor.clear();
+
         reloadImage();
         fitImageToViewport();
         centerImageToViewport();
@@ -411,5 +424,71 @@ public class MainWindowController {
         imageModel.convertToGrayscale();
         reloadImage();
         grayscaleButton.setDisable(true);
+    }
+
+    @FXML
+    public void addImageToProcessSimilarity() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Select image files to process similarity via SIFT descriptors");
+        fileChooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Image files",
+                "*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp"));
+
+        Stage stage = (Stage) imageView.getScene().getWindow();
+        List<File> selectedFiles = fileChooser.showOpenMultipleDialog(stage);
+
+        if (selectedFiles == null || selectedFiles.isEmpty()) {
+            return;
+        }
+
+        siftProcessor.addImages(selectedFiles);
+//        siftProcessor.findMostSimilar();
+        imageModel.setCurrentMat(siftProcessor.getAllImages());
+        reloadImage();
+        onScaleFit();
+    }
+
+    @FXML
+    public void processFindSimilarImages() {
+        siftProcessor.findMostSimilar();
+        imageModel.setCurrentMat(siftProcessor.getMostSimilarImages());
+        reloadImage();
+        onScaleFit();
+    }
+
+    @FXML
+    public void displayAllImagesToProcessSimilarity() {
+        imageModel.setCurrentMat(siftProcessor.getAllImages());
+        reloadImage();
+        onScaleFit();
+    }
+
+    @FXML
+    public void onOpenVideoFile(){
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Select a video file");
+        fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Video file", "*.mp4", "*.avi", "*.mkv", "*.mov")
+        );
+
+        File selectedFile = fileChooser.showOpenDialog(imageViewVideo.getScene().getWindow());
+        if (selectedFile != null) {
+            videoProcessor.loadFile(selectedFile);
+            videoProcessor.play(); // Автозапуск после открытия (по желанию)
+        }
+    }
+
+    @FXML
+    private void onPlayClicked() {
+        videoProcessor.play();
+    }
+
+    @FXML
+    private void onPauseClicked() {
+        videoProcessor.pause();
+    }
+
+    @FXML
+    private void onStopClicked() {
+        videoProcessor.stop();
     }
 }

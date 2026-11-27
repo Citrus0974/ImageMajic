@@ -5,14 +5,13 @@ import org.opencv.core.*;
 import org.opencv.features2d.DescriptorMatcher;
 import org.opencv.features2d.SIFT;
 import org.opencv.imgcodecs.Imgcodecs;
+import org.opencv.imgproc.Imgproc;
 
-import java.awt.event.WindowFocusListener;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-import org.opencv.core.Mat;
 
 public class ImageSimilaritySIFTProcessor {
     private List<File> imageFiles = new ArrayList<>();
@@ -26,7 +25,6 @@ public class ImageSimilaritySIFTProcessor {
     }
 
 
-
     public ImageSimilaritySIFTProcessor(List<File> images) {
         this();
         this.addImages(images);
@@ -35,10 +33,8 @@ public class ImageSimilaritySIFTProcessor {
     public void addImages(List<File> images) {
         imageFiles.addAll(images);
 
-        List<File> notAvailable = new ArrayList<>();
-        for (File file : imageFiles) {
+        for (File file : images) {
             if (file == null || !file.exists()) {
-                notAvailable.add(file);
                 continue;
             }
             try {
@@ -50,20 +46,18 @@ public class ImageSimilaritySIFTProcessor {
                 MatOfKeyPoint keypoints = new MatOfKeyPoint();
                 Mat descriptors = new Mat();
                 sift.detectAndCompute(image, new Mat(), keypoints, descriptors);
+                imageFiles.add(file);
                 imageFeatures.add(new ImageWithFeatures(file.getName(), keypoints, descriptors, image));
-
-
             } catch (IOException e) {
                 System.out.println("Error reading file " + file.toPath());
-                notAvailable.add(file);
-                continue;
             }
-
         }
-        imageFiles.removeAll(notAvailable);
     }
 
-    public void findMostSimilar(){
+    public void findMostSimilar() {
+        if (imageFeatures.size() < 3) {
+            return;
+        }
         double maxSimilarityScore = -1.0;
         for (int i = 0; i < imageFeatures.size(); i++) {
             for (int j = i + 1; j < imageFeatures.size(); j++) {
@@ -83,16 +77,61 @@ public class ImageSimilaritySIFTProcessor {
         }
     }
 
-    public Mat getMostSimilarImages(){
+    public Mat getMostSimilarImages() {
         if (mostSimilar.isEmpty()) return null;
         Mat combined = new Mat();
-        List<Mat> images = mostSimilar.stream().map(ImageWithFeatures::image).toList();
+        List<Mat> images = standardizeMats(mostSimilar);
         Core.hconcat(images, combined);
         return combined;
     }
 
+    public Mat getAllImages() {
+        if (imageFeatures.isEmpty()) return null;
+        Mat combined = new Mat();
+        List<Mat> images = standardizeMats(imageFeatures);
+        Core.hconcat(images, combined);
+        return combined;
+    }
 
-    public int imagesCount(){
+    private List<Mat> standardizeMats(List<ImageWithFeatures> imagesWithFeatures) {
+        List<Mat> images = new ArrayList<>();
+        int targetHeight = imagesWithFeatures.stream().map(ImageWithFeatures::image)
+                .mapToInt(Mat::rows)
+                .max()
+                .orElse(100);
+
+        for (ImageWithFeatures imF : imagesWithFeatures) {
+            Mat src = imF.image();
+            Mat processed = new Mat();
+            if (src.channels() == 1) {
+                Imgproc.cvtColor(src, processed, Imgproc.COLOR_GRAY2BGR);
+            } else if (src.channels() == 4) {
+                Imgproc.cvtColor(src, processed, Imgproc.COLOR_BGRA2BGR);
+            } else {
+                src.copyTo(processed);
+            }
+
+            if (processed.depth() != CvType.CV_8U) {
+                processed.convertTo(processed, CvType.CV_8U);
+            }
+
+            if (processed.rows() != targetHeight) {
+                double scale = (double) targetHeight / processed.rows();
+                int newWidth = (int) Math.round(processed.cols() * scale);
+                Mat resized = new Mat();
+                Imgproc.resize(processed, resized, new Size(newWidth, targetHeight), 0, 0, Imgproc.INTER_AREA);
+
+                processed.release();
+                processed = resized;
+            }
+
+            images.add(processed);
+        }
+        return images;
+    }
+
+
+    public int imagesCount() {
         return imageFiles.size();
     }
 
@@ -101,7 +140,6 @@ public class ImageSimilaritySIFTProcessor {
         imageFeatures = new ArrayList<>();
         mostSimilar = new ArrayList<>();
     }
-
 
 
     private static double calculateSimilarity(ImageWithFeatures imgA, ImageWithFeatures imgB) {

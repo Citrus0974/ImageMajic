@@ -19,6 +19,8 @@
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
 
+<?import javafx.scene.control.TabPane?>
+<?import javafx.scene.control.Tab?>
 <BorderPane prefHeight="900.0" prefWidth="1600.0" xmlns="http://javafx.com/javafx/26"
             xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.image.majic.controller.MainWindowController">
     <top>
@@ -41,12 +43,36 @@
         </MenuBar>
     </top>
     <center>
-        <ScrollPane fx:id="imageScrollPane" pannable="true" prefHeight="400.0" prefWidth="600.0"
-                    BorderPane.alignment="CENTER">
-            <content>
-                <ImageView fx:id="imageView" pickOnBounds="true" preserveRatio="true"/>
-            </content>
-        </ScrollPane>
+        <TabPane tabClosingPolicy="UNAVAILABLE">
+            <tabs>
+                <Tab text="Image">
+                    <content>
+                        <ScrollPane fx:id="imageScrollPane" pannable="true" prefHeight="400.0" prefWidth="600.0"
+                                    BorderPane.alignment="CENTER">
+                            <content>
+                                <ImageView fx:id="imageView" pickOnBounds="true" preserveRatio="true"/>
+                            </content>
+                        </ScrollPane>
+                    </content>
+                </Tab>
+                <Tab text="Video">
+                    <content>
+                        <ScrollPane pannable="true" prefHeight="400.0" prefWidth="600.0"
+                                    BorderPane.alignment="CENTER">
+                            <content>
+                                <ImageView fx:id="imageViewVideo" pickOnBounds="true" preserveRatio="true" smooth="false"/>
+                            </content>
+                        </ScrollPane>
+                    </content>
+                </Tab>
+            </tabs>
+        </TabPane>
+        <!--        <ScrollPane fx:id="imageScrollPane" pannable="true" prefHeight="400.0" prefWidth="600.0"-->
+        <!--                    BorderPane.alignment="CENTER">-->
+        <!--            <content>-->
+        <!--                <ImageView fx:id="imageView" pickOnBounds="true" preserveRatio="true"/>-->
+        <!--            </content>-->
+        <!--        </ScrollPane>-->
     </center>
     <left>
         <ScrollPane fitToWidth="true">
@@ -91,7 +117,26 @@
 
                 <Separator/>
 
-                
+
+                <Label text="Similar Images Matcher" alignment="CENTER" contentDisplay="CENTER" maxWidth="Infinity"/>
+                <Button text="Add images" onAction="#addImageToProcessSimilarity" alignment="CENTER"
+                        contentDisplay="CENTER" maxWidth="Infinity"/>
+                <Button text="Display all images" onAction="#displayAllImagesToProcessSimilarity" alignment="CENTER"
+                        contentDisplay="CENTER" maxWidth="Infinity"/>
+                <Button text="Find 2 most similar images" onAction="#processFindSimilarImages" alignment="CENTER"
+                        contentDisplay="CENTER" maxWidth="Infinity"/>
+
+
+                <Separator/>
+
+                <Label text="Video background removal" alignment="CENTER" contentDisplay="CENTER" maxWidth="Infinity"/>
+                <Button text="Open video file" onAction="#onOpenVideoFile" alignment="CENTER"
+                        contentDisplay="CENTER" maxWidth="Infinity"/>
+                <HBox spacing="20" alignment="CENTER">
+                    <Button text="▶" onAction="#onPlayClicked" />
+                    <Button text="⏸" onAction="#onPauseClicked" />
+                    <Button text="⏹" onAction="#onStopClicked" />
+                </HBox>
 
                 <Separator/>
 

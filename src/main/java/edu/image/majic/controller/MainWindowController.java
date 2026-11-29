@@ -29,10 +29,16 @@ import java.util.List;
 
 public class MainWindowController {
 
+
     @FXML
     private Label scaleLabel;
     @FXML
     private Button grayscaleButton;
+
+    @FXML
+    private CheckBox opticalFlowCheckbox;
+    @FXML
+    private CheckBox replaceBackgroundCHeckbox;
 
     @FXML
     private ImageView imageView;
@@ -72,6 +78,12 @@ public class MainWindowController {
         });
 
         imageViewVideo.imageProperty().bind(videoProcessor.currentFrameProperty());
+        opticalFlowCheckbox.selectedProperty().addListener((obs, oldVal, newVal) -> {
+            videoProcessor.setIsDrawOpticalFlowEnabled(newVal);
+        });
+        replaceBackgroundCHeckbox.selectedProperty().addListener((obs, oldVal, newVal) ->{
+            videoProcessor.setIsReplaceBackgroundEnabled(newVal);
+        });
     }
 
     @FXML
@@ -106,6 +118,7 @@ public class MainWindowController {
         resetUiControls();
 
         siftProcessor.clear();
+        videoProcessor.clear();
 
         reloadImage();
         fitImageToViewport();
@@ -490,5 +503,18 @@ public class MainWindowController {
     @FXML
     private void onStopClicked() {
         videoProcessor.stop();
+    }
+
+    public void onOpenBackgroundFile() {
+        FileChooser fileChooser = new FileChooser();
+        fileChooser.setTitle("Select a background image file");
+        fileChooser.getExtensionFilters().add(
+                new FileChooser.ExtensionFilter("Image file", "*.jpg", "*.jpeg", "*.png", "*.webp")
+        );
+
+        File selectedFile = fileChooser.showOpenDialog(imageViewVideo.getScene().getWindow());
+        if (selectedFile != null) {
+            videoProcessor.loadBackground(selectedFile);
+        }
     }
 }

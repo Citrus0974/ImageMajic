@@ -8,15 +8,20 @@ import javafx.scene.image.Image;
 import javafx.scene.image.PixelBuffer;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
-import org.opencv.core.CvType;
-import org.opencv.core.Mat;
-import org.opencv.highgui.HighGui;
+import org.opencv.core.*;
+import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
+import org.opencv.video.BackgroundSubtractor;
+import org.opencv.video.BackgroundSubtractorKNN;
+import org.opencv.video.BackgroundSubtractorMOG2;
+import org.opencv.video.Video;
 import org.opencv.videoio.VideoCapture;
 import org.opencv.videoio.Videoio;
 
 import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 public class VideoBackgroundProcessor {
@@ -28,12 +33,16 @@ public class VideoBackgroundProcessor {
 
     private final AtomicBoolean isRunning = new AtomicBoolean(false);
     private final AtomicBoolean isPaused = new AtomicBoolean(false);
-    private final AtomicBoolean isEffectEnabled = new AtomicBoolean(false);
+    private final AtomicBoolean isDrawOpticalFlowEnabled = new AtomicBoolean(false);
+    private final AtomicBoolean isReplaceBackgroundEnabled = new AtomicBoolean(false);
     private final AtomicBoolean isRendering = new AtomicBoolean(false);
 
     private PixelBuffer<ByteBuffer> pixelBuffer;
     private ByteBuffer byteBuffer;
     private Mat bgraMat;
+    private volatile Mat background;
+    private Mat scaledBackground;
+    private volatile boolean backgroundDirty = false;
 
     public VideoBackgroundProcessor() {
     }
@@ -42,12 +51,39 @@ public class VideoBackgroundProcessor {
         return currentFrameProperty;
     }
 
+    public void clear(){
+        stop();
+        videoCapture.release();
+        isRunning.set(false);
+        isPaused.set(false);
+        isRendering.set(false);
+
+        byteBuffer = null;
+        bgraMat.release();
+        bgraMat = null;
+        background.release();
+        background = null;
+    }
+
     public void loadFile(File file) {
         if (isRunning.get()) stop();
         videoFile = file;
         this.pixelBuffer = null;
         if (videoCapture != null) videoCapture.release();
         videoCapture = new VideoCapture(file.getAbsolutePath());
+    }
+
+    public void loadBackground(File file){
+        if (isRunning.get()) stop();
+        try {
+            byte[] imageBytes = Files.readAllBytes(file.toPath());
+            MatOfByte matOfByte = new MatOfByte(imageBytes);
+            background = Imgcodecs.imdecode(matOfByte, Imgcodecs.IMREAD_COLOR);
+            System.out.println("Loaded file " + file.getAbsolutePath());
+            backgroundDirty = true;
+        } catch (IOException e) {
+            System.out.println("Error reading file " + file.toPath());
+        }
     }
 
     public void play() {
@@ -60,10 +96,11 @@ public class VideoBackgroundProcessor {
         }
 
         // Если уже играет — ничего не делаем
-        if (isRunning.get()) return;
+        if (isRunning.get() && worker != null && worker.isAlive()) return;
 
         isRunning.set(true);
         isPaused.set(false);
+        isRendering.set(false);
 
         worker = new Thread(this::processLoop, "OpenCV-Video-Thread");
         worker.setDaemon(true);
@@ -104,6 +141,17 @@ public class VideoBackgroundProcessor {
         Mat rawFrame = new Mat();
         Mat processedFrame = new Mat();
 
+        Mat prevGray = new Mat(); // Предыдущий кадр для оптического потока
+        Mat currGray = new Mat(); // Текущий кадр в оттенках серого
+        Mat flow = new Mat();     // Матрица векторов смещения (Farneback)
+
+//        BackgroundSubtractorMOG2 bgSubtractor = Video.createBackgroundSubtractorMOG2(12500,35, false);
+        BackgroundSubtractorKNN bgSubtractor = Video.createBackgroundSubtractorKNN(12500, 600, false);
+        Mat fgMask = new Mat();   // Маска объектов на переднем плане
+
+        boolean wasFlowEnabled = false;
+        boolean wasBgReplaceEnabled = false;
+
         while (isRunning.get()) {
             // Обработка паузы без закрытия файла и потери позиции БЕСКОНЕЧНЫМ СНОМ ПОТОКА
             if (isPaused.get()) {
@@ -121,20 +169,59 @@ public class VideoBackgroundProcessor {
                 // Конец видеофайла
                 videoCapture.open(videoFile.getAbsolutePath()); // перезапуск видеофайл
                 videoCapture.read(rawFrame);
+                // Сбрасываем историю при перезапуске видео с начала, чтобы не было артефактов
+                prevGray.release();
+                prevGray = new Mat();
+//                bgSubtractor = Video.createBackgroundSubtractorMOG2(12500,35, false);
+                bgSubtractor = Video.createBackgroundSubtractorKNN(12500, 600, false);
             }
 
             if (pixelBuffer == null) {
                 initZeroCopyBuffer(rawFrame.cols(), rawFrame.rows());
             }
 
-            // Применяем эффект только если включен соответствующий флаг
+// --- БЛОК ПРИМЕНЕНИЯ ЭФФЕКТОВ ---
+            boolean flowOn = isDrawOpticalFlowEnabled.get();
+            boolean bgOn = isReplaceBackgroundEnabled.get();
+
+            // Копируем исходный кадр в processedFrame, если включен хотя бы один эффект
             Mat frameToOutput;
-//            if (isEffectEnabled.get()) {
-//                applyEffect(rawFrame, processedFrame);
-//                frameToOutput = processedFrame;
-//            } else {
+            if (flowOn || bgOn) {
+                rawFrame.copyTo(processedFrame);
+                frameToOutput = processedFrame;
+
+                // 1. Замена фона (лучше делать ДО отрисовки векторов оптического потока)
+                if (bgOn) {
+                    // Если эффект только что включили, сбрасываем старую модель фона
+                    if (!wasBgReplaceEnabled) {
+//                        bgSubtractor = Video.createBackgroundSubtractorMOG2(12500,35, false);
+                        bgSubtractor = Video.createBackgroundSubtractorKNN(12500, 600, false);
+                    }
+                    applyBackgroundReplacement(rawFrame, processedFrame, bgSubtractor, fgMask);
+                }
+
+                // 2. Визуализация оптического потока (поверх исходного или уже замененного фона)
+                if (flowOn) {
+                    Imgproc.cvtColor(rawFrame, currGray, Imgproc.COLOR_BGR2GRAY);
+                    // Считаем поток, только если есть валидный предыдущий кадр (и эффект не был только что включен)
+                    if (!prevGray.empty() && wasFlowEnabled) {
+                        applyOpticalFlow(prevGray, currGray, processedFrame, flow);
+                    }
+                    currGray.copyTo(prevGray); // Сохраняем текущий кадр как предыдущий для следующей итерации
+                } else if (!prevGray.empty()) {
+                    prevGray.release();
+                    prevGray = new Mat();
+                }
+            } else {
                 frameToOutput = rawFrame;
-//            }
+                if (!prevGray.empty()) {
+                    prevGray.release();
+                    prevGray = new Mat();
+                }
+            }
+
+            wasFlowEnabled = flowOn;
+            wasBgReplaceEnabled = bgOn;
 
             // Ждем завершения отрисовки предыдущего кадра в JavaFX
             while (isRendering.get() && isRunning.get()) {
@@ -166,6 +253,11 @@ public class VideoBackgroundProcessor {
         }
 
         // Очистка нативной памяти
+        prevGray.release();
+        currGray.release();
+        flow.release();
+        fgMask.release();
+        if (scaledBackground != null) scaledBackground.release();
         rawFrame.release();
         processedFrame.release();
         if (bgraMat != null) bgraMat.release();
@@ -181,5 +273,82 @@ public class VideoBackgroundProcessor {
         // Передаем ссылку на WritableImage в свойство один раз при старте видео
         Platform.runLater(() -> currentFrameProperty.set(image));
     }
+
+    private void applyBackgroundReplacement(Mat src, Mat dst, BackgroundSubtractor subtractor, Mat mask) {
+        // 1. Получаем маску переднего плана (255 - объект, 0 - фон)
+        subtractor.apply(src, mask);
+//        subtractor.apply(src, mask, 0.001);
+
+        // Небольшая морфологическая очистка маски от мелкого шума
+        Mat kernel = Imgproc.getStructuringElement(Imgproc.MORPH_ELLIPSE, new Size(5, 5));
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_OPEN, kernel);
+        Imgproc.morphologyEx(mask, mask, Imgproc.MORPH_CLOSE, kernel);
+        kernel.release();
+
+        // 2. Подготавливаем фон (черный или масштабированное изображение)
+        Mat bg = background;
+        if (bg != null && !bg.empty()) {
+            if (scaledBackground == null || backgroundDirty ||
+                    scaledBackground.cols() != src.cols() || scaledBackground.rows() != src.rows()) {
+                if (scaledBackground == null) scaledBackground = new Mat();
+                Imgproc.resize(bg, scaledBackground, src.size());
+                backgroundDirty = false;
+            }
+            // Копируем новый фон в выходной кадр
+            scaledBackground.copyTo(dst);
+        } else {
+            // Если фон не загружен — заливаем черным цветом (проще и быстрее, чем альфа-канал)
+            dst.setTo(new Scalar(0, 0, 0));
+        }
+
+        // 3. Копируем только движущиеся объекты (по маске) поверх нового фона
+        src.copyTo(dst, mask);
+    }
+
+    private void applyOpticalFlow(Mat prevGray, Mat currGray, Mat dst, Mat flow) {
+        // Расчет плотного оптического потока (метод Гуннара Фарнебака)
+        Video.calcOpticalFlowFarneback(
+                prevGray, currGray, flow,
+                0.5,  // pyr_scale
+                3,    // levels
+                15,   // winsize
+                3,    // iterations
+                5,    // poly_n
+                1.2,  // poly_sigma
+                0     // flags
+        );
+
+        int step = 16; // Шаг сетки векторов (чем больше, тем выше FPS и чище картинка)
+        Scalar lineColor = new Scalar(0, 255, 0); // Зеленые векторы
+
+        for (int y = 0; y < dst.rows(); y += step) {
+            for (int x = 0; x < dst.cols(); x += step) {
+                double[] vec = flow.get(y, x);
+                if (vec == null) continue;
+
+                double dx = vec[0];
+                double dy = vec[1];
+
+                // Отсекаем микрошумы (если смещение меньше 1.5 пикселя — не рисуем)
+                if (dx * dx + dy * dy > 2.25) {
+                    Point p1 = new Point(x, y);
+                    Point p2 = new Point(x + dx * 2.0, y + dy * 2.0); // Усиливаем длину в 2 раза для наглядности
+                    Imgproc.line(dst, p1, p2, lineColor, 1, Imgproc.LINE_AA);
+                    Imgproc.circle(dst, p2, 1, new Scalar(0, 0, 255), -1);
+                }
+            }
+        }
+    }
+
+
+
+    public void setIsDrawOpticalFlowEnabled(boolean enabled) {
+        this.isDrawOpticalFlowEnabled.set(enabled);
+    }
+
+    public void setIsReplaceBackgroundEnabled(boolean enabled){
+        this.isReplaceBackgroundEnabled.set(enabled);
+    }
+
 
 }

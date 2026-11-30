@@ -9,11 +9,9 @@ import javafx.scene.image.PixelBuffer;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.image.WritableImage;
 import org.opencv.core.*;
-import org.opencv.highgui.HighGui;
 import org.opencv.imgcodecs.Imgcodecs;
 import org.opencv.imgproc.Imgproc;
 import org.opencv.video.BackgroundSubtractor;
-import org.opencv.video.BackgroundSubtractorKNN;
 import org.opencv.video.BackgroundSubtractorMOG2;
 import org.opencv.video.Video;
 import org.opencv.videoio.VideoCapture;
@@ -28,7 +26,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class VideoBackgroundProcessor {
     private File videoFile;
-    private VideoCapture videoCapture;
+    private final VideoCapture videoCapture = new VideoCapture();
     private Thread worker;
 
     private final ObjectProperty<Image> currentFrameProperty = new SimpleObjectProperty<>();
@@ -58,15 +56,21 @@ public class VideoBackgroundProcessor {
 
     public void clear() {
         stop();
-        videoCapture.release();
+        if (videoCapture.isOpened()){
+            videoCapture.release();
+        }
         isRunning.set(false);
         isPaused.set(false);
         isRendering.set(false);
 
         byteBuffer = null;
-        bgraMat.release();
+        if (!bgraMat.empty()){
+            bgraMat.release();
+        }
         bgraMat = null;
-        background.release();
+        if (!background.empty()){
+            background.release();
+        }
         background = null;
     }
 
@@ -75,7 +79,11 @@ public class VideoBackgroundProcessor {
         videoFile = file;
         this.pixelBuffer = null;
         if (videoCapture != null) videoCapture.release();
-        videoCapture = new VideoCapture(file.getAbsolutePath());
+        videoCapture.open(file.getAbsolutePath());
+        System.out.println(videoCapture.isOpened());
+        System.out.println(Core.getBuildInformation());
+        System.out.println("Loaded file " + file.getAbsolutePath());
+        play();
     }
 
     public void loadBackground(File file) {
@@ -110,6 +118,7 @@ public class VideoBackgroundProcessor {
         worker = new Thread(this::processLoop, "OpenCV-Video-Thread");
         worker.setDaemon(true);
         worker.start();
+        isRunning.set(true);
     }
 
     public void pause() {
@@ -129,7 +138,9 @@ public class VideoBackgroundProcessor {
             }
         }
         pixelBuffer = null;
-        videoCapture.open(videoFile.getAbsolutePath());
+        if(videoFile!=null) {
+            videoCapture.open(videoFile.getAbsolutePath());
+        }
     }
 
 
@@ -224,7 +235,7 @@ public class VideoBackgroundProcessor {
                     Imgproc.cvtColor(rawFrame, currGray, Imgproc.COLOR_BGR2GRAY);
                     // Считаем поток, только если есть валидный предыдущий кадр (и эффект не был только что включен)
                     if (!prevGray.empty() && wasFlowEnabled) {
-                        applyOpticalFlow(prevGray, currGray, processedFrame, flow);
+                        applyOpticalDenseFlowFarneback(prevGray, currGray, processedFrame, flow);
                     }
                     currGray.copyTo(prevGray); // Сохраняем текущий кадр как предыдущий для следующей итерации
                 } else if (!prevGray.empty()) {
@@ -348,16 +359,16 @@ public class VideoBackgroundProcessor {
 
 
 
-    private void applyOpticalFlow(Mat prevGray, Mat currGray, Mat dst, Mat flow) {
+    private void applyOpticalDenseFlowFarneback(Mat prevGray, Mat currGray, Mat dst, Mat flow) {
         // Расчет плотного оптического потока (метод Гуннара Фарнебака)
         Video.calcOpticalFlowFarneback(
                 prevGray, currGray, flow,
                 0.5,  // pyr_scale
-                3,    // levels
-                15,   // winsize
-                3,    // iterations
-                5,    // poly_n
-                1.2,  // poly_sigma
+                3,    // pyramid levels
+                15,   // averaging window size
+                3,    // iterations on each pyramid level
+                5,    // size of the pixel neighborhood used to find polynomial expansion in each pixel
+                1.1,  // sigma - standard deviation of the Gaussian that is used to smooth derivatives used as a basis for the polynomial expansion
                 0     // flags
         );
 
@@ -372,15 +383,19 @@ public class VideoBackgroundProcessor {
                 double dx = vec[0];
                 double dy = vec[1];
 
-                // Отсекаем микрошумы (если смещение меньше 1.5 пикселя — не рисуем)
+                // отсечение шумов (при смещении меньше 1.5 пикселя)
                 if (dx * dx + dy * dy > 2.25) {
                     Point p1 = new Point(x, y);
-                    Point p2 = new Point(x + dx * 2.0, y + dy * 2.0); // Усиливаем длину в 2 раза для наглядности
+                    Point p2 = new Point(x + dx, y + dy);
                     Imgproc.line(dst, p1, p2, lineColor, 1, Imgproc.LINE_AA);
                     Imgproc.circle(dst, p2, 1, new Scalar(0, 0, 255), -1);
                 }
             }
         }
+    }
+
+    private void applyOpticalSparseFlowLK(Mat prevGray, Mat currGray, Mat dst, Mat flow){
+//        Video.calcOpticalFlowPyrLK(prevGray, currGray, flow, );
     }
 
     // Вынесенное получение и очистка маски (используется и для фона, и для размытия)

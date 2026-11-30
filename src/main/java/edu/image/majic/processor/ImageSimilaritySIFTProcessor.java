@@ -65,7 +65,7 @@ public class ImageSimilaritySIFTProcessor {
                 ImageWithFeatures imgB = imageFeatures.get(j);
 
                 double score = calculateSimilarity(imgA, imgB);
-                System.out.printf("Сходство %s и %s: %.2f%%%n", imgA.name(), imgB.name(), score * 100);
+                System.out.printf("Similarity of \"%s\" and \"%s\":  %.2f%%%n", imgA.name(), imgB.name(), score * 100);
 
                 if (score > maxSimilarityScore) {
                     maxSimilarityScore = score;

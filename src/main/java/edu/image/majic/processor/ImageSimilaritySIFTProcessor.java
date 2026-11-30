@@ -147,11 +147,11 @@ public class ImageSimilaritySIFTProcessor {
             return 0.0;
         }
 
-        // Ищем 2 ближайших соседа для каждой точки (k = 2)
+        // 2 ближайших соседа для каждой точки (k = 2)
         List<MatOfDMatch> knnMatches = new ArrayList<>();
         matcher.knnMatch(imgA.descriptors(), imgB.descriptors(), knnMatches, 2);
 
-        // Фильтрация по тесту Лоу (Lowe's ratio test)
+        // Фильтрация по тесту Лоу
         float ratioThresh = 0.75f;
         int goodMatchesCount = 0;
 
@@ -164,7 +164,7 @@ public class ImageSimilaritySIFTProcessor {
             }
         }
 
-        // Нормализуем результат по минимальному количеству ключевых точек из двух картинок
+        // нормализация по минимальному количеству ключевых точек из двух картинок
         int minKeypoints = Math.min(imgA.descriptors().rows(), imgB.descriptors().rows());
         return (double) goodMatchesCount / minKeypoints;
     }

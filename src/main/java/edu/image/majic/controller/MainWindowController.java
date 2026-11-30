@@ -39,6 +39,10 @@ public class MainWindowController {
     private CheckBox opticalFlowCheckbox;
     @FXML
     private CheckBox replaceBackgroundCHeckbox;
+    @FXML
+    private CheckBox blurCheckbox;
+    @FXML
+    private Slider blurStrengthSlider;
 
     @FXML
     private ImageView imageView;
@@ -83,6 +87,13 @@ public class MainWindowController {
         });
         replaceBackgroundCHeckbox.selectedProperty().addListener((obs, oldVal, newVal) ->{
             videoProcessor.setIsReplaceBackgroundEnabled(newVal);
+        });
+        blurCheckbox.selectedProperty().addListener((obs, oldVal, newVal) -> {
+            videoProcessor.setBlurEnabled(newVal);
+//            blurStrengthSlider.setDisable(!newVal);
+        });
+        blurStrengthSlider.valueProperty().addListener((obs, oldval, newVal) ->{
+            videoProcessor.setBlurStrength(newVal.intValue());
         });
     }
 

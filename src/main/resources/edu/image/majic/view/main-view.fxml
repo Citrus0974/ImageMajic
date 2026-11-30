@@ -22,6 +22,7 @@
 <?import javafx.scene.control.TabPane?>
 <?import javafx.scene.control.Tab?>
 <?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.Slider?>
 <BorderPane prefHeight="900.0" prefWidth="1600.0" xmlns="http://javafx.com/javafx/26"
             xmlns:fx="http://javafx.com/fxml/1" fx:controller="edu.image.majic.controller.MainWindowController">
     <top>
@@ -148,7 +149,12 @@
                 </HBox>
                 <Button text="Select background image" onAction="#onOpenBackgroundFile" alignment="CENTER"
                         contentDisplay="CENTER" maxWidth="Infinity"/>
-
+                <Label alignment="CENTER" contentDisplay="CENTER" maxWidth="Infinity" text="Blurred moving objects" />
+                <HBox spacing="20" alignment="CENTER">
+                    <CheckBox fx:id="blurCheckbox"/>
+                    <Label text="Enabled"/>
+                    <Slider fx:id="blurStrengthSlider" min="0" max="20"/>
+                </HBox>
 
 
                 <Separator/>

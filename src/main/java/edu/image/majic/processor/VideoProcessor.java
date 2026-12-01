@@ -148,7 +148,7 @@ public class VideoProcessor {
                 grabber = new FFmpegFrameGrabber(videoFile);
                 grabber.start();
             } else {
-                camera = new VideoCapture(cameraId, Videoio.CAP_V4L2);
+                camera = new VideoCapture(cameraId);
                 if (!camera.isOpened()) {
                     System.out.println("Cannot open camera " + cameraId);
                     return false;

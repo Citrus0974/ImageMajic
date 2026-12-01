@@ -70,7 +70,7 @@ public class VideoProcessor {
 
     public VideoProcessor(FaceModel faceModel) {
         this.faceModel = faceModel;
-        avutil.av_log_set_level(avutil.AV_LOG_ERROR);
+        avutil.av_log_set_level(avutil.AV_LOG_INFO);
     }
 
     public ReadOnlyObjectProperty<Image> currentFrameProperty() {
@@ -94,7 +94,7 @@ public class VideoProcessor {
     public void clear() {
         stop();
         videoFile = null;
-        cameraId = -1;
+        cameraId = 0;
         Platform.runLater(() -> currentFrameProperty.set(null));
     }
 
@@ -134,7 +134,7 @@ public class VideoProcessor {
         isPaused.set(false);
         if (worker != null && worker.isAlive()) {
             try {
-                worker.join(2000); // Ждем корректного завершения потока
+                worker.join(2000); // завершение потока
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
@@ -171,7 +171,7 @@ public class VideoProcessor {
         camera = null;
     }
 
-    // чтение очередного кадра (BGR), видеофайл зацикливается
+    // чтение очередного кадра, зацикливание видео
     private Mat readFrame(Mat cameraFrame) throws Exception {
         if (camera != null) {
             return camera.read(cameraFrame) && !cameraFrame.empty() ? cameraFrame : null;
@@ -196,7 +196,7 @@ public class VideoProcessor {
             return;
         }
 
-        // задержка между кадрами из FPS
+        // задержка между кадрами по FPS
         double fps = getFps();
         long frameDelayMs = (fps > 0) ? (long) (1000.0 / fps) : 33;
 
@@ -244,7 +244,7 @@ public class VideoProcessor {
                     }
                 });
 
-                // ожидание до синхронизации с FPS (для камеры не нужно - read() блокирующий)
+                // ожидание до синхронизации с FPS (только для файла)
                 long elapsed = System.currentTimeMillis() - startTime;
                 long sleepTime = frameDelayMs - elapsed;
                 if (grabber != null && sleepTime > 0) {
@@ -261,7 +261,7 @@ public class VideoProcessor {
         }
     }
 
-    // обнаружение, извлечение признаков, сравнение с базой и принятие решения
+    // обнаружение: извлечение признаков из кадра, сравнение с базой лиц
     private List<Result> recognizeFaces(Mat frame) {
         List<Result> results = new ArrayList<>();
         for (DetectedFace face : faceProcessor.detect(frame)) {
@@ -277,7 +277,7 @@ public class VideoProcessor {
         return results;
     }
 
-    // рамка и подпись на плашке над рамкой
+    // рамка и подпись
     private void drawResults(Mat frame, List<Result> results) {
         double fontScale = Math.max(0.5, frame.cols() / 1280.0);
         int thickness = Math.max(1, (int) Math.round(fontScale * 2));

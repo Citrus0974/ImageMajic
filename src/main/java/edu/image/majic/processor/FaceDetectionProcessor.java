@@ -14,7 +14,7 @@ import java.util.List;
 
 // Обнаружение лиц (YuNet) и извлечение признаков (SFace)
 public class FaceDetectionProcessor {
-    // рекомендуемый порог косинусного сходства для SFace
+    // порог косинусного сходства для SFace
     public static final double COSINE_THRESHOLD = 0.363;
     // максимальная ширина кадра, подаваемого в детектор
     private static final int DETECT_MAX_WIDTH = 640;
@@ -32,7 +32,7 @@ public class FaceDetectionProcessor {
         recognizer = FaceRecognizerSF.create(rec, "");
     }
 
-    // поиск лиц, координаты возвращаются в масштабе исходного изображения
+    // поиск лиц, координаты в масштабе исходного изображения
     public List<DetectedFace> detect(Mat bgr) {
         double scale = Math.min(1.0, (double) DETECT_MAX_WIDTH / bgr.cols());
         Mat input = bgr;
@@ -60,7 +60,7 @@ public class FaceDetectionProcessor {
         return result;
     }
 
-    // выравнивание лица и вектор признаков (128 значений, нормализованный)
+    // выравнивание лица, вычисление признаков (128 значений, нормализованный)
     public float[] extractFeature(Mat bgr, DetectedFace face) {
         Mat aligned = new Mat();
         Mat feature = new Mat();

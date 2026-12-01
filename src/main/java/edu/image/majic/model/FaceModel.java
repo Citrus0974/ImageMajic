@@ -15,26 +15,25 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-// База лиц: профили хранятся в faces/faces.csv, миниатюры - в faces/<id>.png
+// профили для лиц хранятся в faces/faces.csv
 public class FaceModel {
     public static final Path FACES_DIR = Path.of("faces");
     private static final Path DB_FILE = FACES_DIR.resolve("faces.csv");
     private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
+
+    private final List<FaceProfile> profiles = new CopyOnWriteArrayList<>();
+    private final FaceDetectionProcessor processor = new FaceDetectionProcessor();
 
     public record FaceProfile(long id, String name, String source, float[] feature) {
         public Path thumbnail() {
             return FACES_DIR.resolve(id + ".png");
         }
     }
-
     public record Match(FaceProfile profile, double similarity) {
         public boolean isKnown() {
             return profile != null && similarity >= FaceDetectionProcessor.COSINE_THRESHOLD;
         }
     }
-
-    private final List<FaceProfile> profiles = new CopyOnWriteArrayList<>();
-    private final FaceDetectionProcessor processor = new FaceDetectionProcessor();
 
     public FaceModel() {
         load();
@@ -44,7 +43,7 @@ public class FaceModel {
         return List.copyOf(profiles);
     }
 
-    // регистрация лица с фото; при ошибке валидации - IllegalArgumentException с описанием
+    // регистрация лица с фото
     public FaceProfile register(String name, File file) throws IOException {
         name = name == null ? "" : name.trim();
         if (name.isEmpty()) throw new IllegalArgumentException("Name is empty");
@@ -101,7 +100,7 @@ public class FaceModel {
         return new Match(best, bestSimilarity);
     }
 
-    // формат строки: id;name;source;f1 f2 ... f128
+    // загрузка из csv | формат: id;name;source;f1 f2 ... f128
     private void load() {
         if (!Files.exists(DB_FILE)) return;
         try {

@@ -297,7 +297,7 @@ public class MainWindowController {
 
     @FXML
     public void onRegisterFace() {
-        FileChooser chooser = createFileChooser("Select photo with one face", "../Photo",
+        FileChooser chooser = createFileChooser("Select a photo with one face", "../Photo",
                 new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp",
                         "*.PNG", "*.JPG", "*.JPEG"));
         File file = chooser.showOpenDialog(getWindow());
@@ -307,7 +307,7 @@ public class MainWindowController {
         TextInputDialog nameDialog = new TextInputDialog(defaultName);
         nameDialog.initOwner(getWindow());
         nameDialog.setTitle("Register face");
-        nameDialog.setHeaderText("Enter the name for " + file.getName());
+        nameDialog.setHeaderText("Enter name for " + file.getName());
         nameDialog.setContentText("Name:");
         Optional<String> name = nameDialog.showAndWait();
         if (name.isEmpty()) return;
@@ -338,7 +338,7 @@ public class MainWindowController {
                     setText(null);
                     setGraphic(null);
                 } else {
-                    setText(item.name() + "\n(" + item.source() + ")");
+                    setText(item.name() + "\n");
                     setGraphic(createThumbnail(item, 64));
                 }
             }

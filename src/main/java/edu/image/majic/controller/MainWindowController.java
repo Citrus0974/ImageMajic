@@ -1,10 +1,12 @@
 package edu.image.majic.controller;
 
 import edu.image.majic.model.ImageModel;
+import edu.image.majic.processor.VideoProcessor;
 import edu.image.majic.util.ImageUtils;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
+import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
 import javafx.geometry.Pos;
 import javafx.scene.control.*;
@@ -14,6 +16,7 @@ import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.util.converter.IntegerStringConverter;
 import org.opencv.core.Mat;
 import org.opencv.core.MatOfByte;
 import org.opencv.core.MatOfInt;
@@ -22,13 +25,16 @@ import org.opencv.imgcodecs.Imgcodecs;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.function.UnaryOperator;
 
 public class MainWindowController {
 
+
     @FXML
     private Label scaleLabel;
+
     @FXML
-    private Button grayscaleButton;
+    private TextField cameraIdTextField;
 
     @FXML
     private ImageView imageView;
@@ -36,7 +42,7 @@ public class MainWindowController {
     private ScrollPane imageScrollPane;
 
 
-    private final ImageModel imageModel = new ImageModel();
+    private final VideoProcessor videoProcessor = new VideoProcessor();
 
     private final DoubleProperty currentImageZoomProperty = new SimpleDoubleProperty(1.0);
     private double imageOriginalWidth = 0;
@@ -62,6 +68,9 @@ public class MainWindowController {
                 zoomImage(delta);
             }
         });
+
+        imageView.imageProperty().bind(videoProcessor.currentFrameProperty());
+        cameraIdTextField.setTextFormatter(getDefaultNumberTextFormatter(10, 0));
     }
 
     @FXML
@@ -92,177 +101,49 @@ public class MainWindowController {
 
     @FXML
     public void onResetAll() {
-        imageModel.reset();
+
         resetUiControls();
-        reloadImage();
+        videoProcessor.clear();;
         fitImageToViewport();
         centerImageToViewport();
     }
 
-    @FXML
-    public void onRotateLeft() {
-        imageModel.rotateLeft();
-        reloadImage();
-        fitImageToViewport();
-        centerImageToViewport();
-    }
-
-    @FXML
-    public void onRotateRight() {
-        imageModel.rotateRight();
-        reloadImage();
-        fitImageToViewport();
-        centerImageToViewport();
-    }
-
-
-    @FXML
-    public void onOpenImage() {
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Open image");
-        fileChooser.getExtensionFilters().addAll(new FileChooser.ExtensionFilter("Image files",
-                "*.jpg", "*.jpeg", "*.png", "*.bmp", "*.webp"));
-
-        Stage stage = (Stage) imageView.getScene().getWindow();
-        File selectedFile = fileChooser.showOpenDialog(stage);
-        if (selectedFile != null) {
-            boolean success = imageModel.loadImage(selectedFile);
-            if (success) {
-                displayMatImage(imageModel.getCurrentMat());
-                fitImageToViewport();
-                centerImageToViewport();
-                resetUiControls();
+    private TextFormatter<Integer> getOddNumberTextFormatter(int maxValue, int defaultValue) {
+        return new TextFormatter<>(new IntegerStringConverter(), defaultValue, change -> {
+            String newText = change.getControlNewText();
+            if (newText.isEmpty()) {
+                return change;
             }
-        }
-    }
-
-    @FXML
-    public void onSaveImage() {
-        if (imageModel.getCurrentMat() == null) return;
-        FileChooser fileChooser = new FileChooser();
-        fileChooser.setTitle("Save image");
-        fileChooser.setInitialFileName(imageModel.getCurrentFile().getName());
-        fileChooser.getExtensionFilters().addAll(
-                new FileChooser.ExtensionFilter("JPEG Image (*.jpg)", "*.jpg"),
-                new FileChooser.ExtensionFilter("PNG Image (*.png)", "*.png")
-        );
-
-        Stage stage = (Stage) imageView.getScene().getWindow();
-        File saveFile = fileChooser.showSaveDialog(stage);
-
-        MatOfInt params;
-        String ext;
-        if (saveFile != null) {
-            String path = saveFile.getAbsolutePath();
-            Mat matToSave = imageModel.getCurrentMat();
-            if (path.endsWith(".jpg") || path.endsWith(".jpeg")) {
-                int quality = showCompressionDialog("jpg");
-                if (quality == -1) return;
-                params = new MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, quality);
-                ext = ".jpg";
-//                boolean success = Imgcodecs.imwrite(path, matToSave, params);
-//                System.out.println("Saved JPG with quality: " + quality + " " + success);
-            } else if (path.endsWith(".png")) {
-                int quality = showCompressionDialog("png");
-                if (quality == -1) return;
-                params = new MatOfInt(Imgcodecs.IMWRITE_PNG_COMPRESSION, quality);
-                ext = ".png";
-//                boolean success = Imgcodecs.imwrite(path, matToSave, params);
-//                System.out.println("Saved PNG with quality: " + quality + " " + success);
-            } else {
-                System.out.println("Error saving file: " + path);
-                return;
+            if (!newText.matches("\\d+")) {
+                return null;
             }
-
-            MatOfByte buffer = new MatOfByte();
-            boolean encoded = Imgcodecs.imencode(ext, matToSave, buffer, params);
-            if (!encoded) {
-                System.out.println("Failed to encode to " + ext);
-                buffer.release();
-                return;
-            }
-
             try {
-                Files.write(saveFile.toPath(), buffer.toArray());
-                System.out.println("Saved " + ext + ": " + path);
-            } catch (IOException e) {
-                System.err.println("Error writing file: " + path + " : " + e.getMessage());
-            } finally {
-                buffer.release();
-                params.release();
-            }
-        }
-    }
-
-    private int showCompressionDialog(String filetype) {
-        Dialog<Integer> dialog = new Dialog<>();
-        dialog.setTitle("Compression options");
-        dialog.setHeaderText("Compression setting for " + filetype.toUpperCase());
-        ButtonType okButtonType = new ButtonType("Save", ButtonBar.ButtonData.OK_DONE);
-        dialog.getDialogPane().getButtonTypes().addAll(okButtonType, ButtonType.CANCEL);
-        Slider slider = new Slider();
-        Label valueLabel = new Label();
-        Label descriptionLabel = new Label();
-        switch (filetype) {
-            case "jpg", "jpeg" -> {
-                slider.setMin(1);
-                slider.setMax(100);
-                slider.setValue(80);
-                slider.setBlockIncrement(1);
-                descriptionLabel.setText("JPEG quality:");
-                valueLabel.setText("80%");
-                slider.valueProperty().addListener((obs, oldVal, newVal) ->
-                        valueLabel.setText(newVal.intValue() + "%"));
-            }
-            case "png" -> {
-                slider.setMin(0);
-                slider.setMax(9);
-                slider.setValue(3);
-                slider.setMajorTickUnit(1);
-                slider.setMinorTickCount(0);
-                slider.setSnapToTicks(true);
-                descriptionLabel.setText("Lossless compression level: ");
-                valueLabel.setText("3");
-                slider.valueProperty().addListener((obs, oldVal, newVal) ->
-                        valueLabel.setText(String.valueOf(newVal.intValue()))
-                );
-            }
-            default -> {
-                descriptionLabel.setText("Other formats settings are not supported");
-            }
-        }
-        VBox vBox = new VBox(10);
-//        vBox.setPadding(new Insets(20, 20, 20, 20));
-        vBox.setAlignment(Pos.CENTER);
-        slider.setMaxWidth(Double.MAX_VALUE);
-        vBox.getChildren().addAll(descriptionLabel, slider, valueLabel);
-        dialog.getDialogPane().setContent(vBox);
-
-        dialog.setResultConverter(dialogButton -> {
-            if (dialogButton == okButtonType) {
-                return (int) slider.getValue();
+                long value = Long.parseLong(newText);
+                if (value >= 1 && value <= maxValue && value % 2 != 0) {
+                    return change;
+                }
+            } catch (NumberFormatException e) {
+                return null;
             }
             return null;
         });
-        var result = dialog.showAndWait();
-        return result.orElse(-1);
     }
 
-
-    private void displayMatImage(Mat mat) {
-        Image displayImage = ImageUtils.matToJavaFXImage(mat);
-        imageView.setImage(displayImage);
-
-        imageOriginalWidth = displayImage.getWidth();
-        imageOriginalHeight = displayImage.getHeight();
-
-//        imageView.setTranslateX(0);
-//        imageView.setTranslateY(0);
-//        imageScrollPane.setHvalue(0.5);
-//        imageScrollPane.setVvalue(0.5);
-//
-//        fitImageToViewport();
-//        centerImageToViewport();
+    private TextFormatter<Integer> getDefaultNumberTextFormatter(int maxValue, int defaultValue) {
+        UnaryOperator<TextFormatter.Change> filter = change -> {
+            String newText = change.getControlNewText();
+            if (newText.isEmpty()) {
+                return change;
+            }
+            if (newText.matches("\\d+")) {
+                int value = Integer.parseInt(newText);
+                if (value >= 1 && value <= maxValue) {
+                    return change;
+                }
+            }
+            return null;
+        };
+        return new TextFormatter<>(new IntegerStringConverter(), defaultValue, filter);
     }
 
     @FXML
@@ -396,20 +277,26 @@ public class MainWindowController {
         }
     }
 
-    private void reloadImage() {
-        Mat mat = imageModel.getCurrentMat();
-        if (mat == null) return;
-        displayMatImage(mat);
-    }
 
 
     private void resetUiControls() {
-        grayscaleButton.setDisable(false);
+
     }
 
-    public void onGrayscaleButton() {
-        imageModel.convertToGrayscale();
-        reloadImage();
-        grayscaleButton.setDisable(true);
+
+    public void onRegisterFace() {
+
+    }
+
+    public void onOpenVideo() {
+
+    }
+
+    public void onOpenCamera( ) {
+        videoProcessor.loadCamera(Integer.parseInt(cameraIdTextField.getText()));
+    }
+
+    public void onListSavedFaces() {
+
     }
 }

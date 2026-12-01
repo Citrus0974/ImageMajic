@@ -1,10 +1,14 @@
 module edu.image.majic {
     requires javafx.controls;
     requires javafx.fxml;
-    requires opencv;
     requires java.desktop;
     requires jdk.jshell;
     requires javafx.base;
+    requires org.bytedeco.javacv;
+    requires org.bytedeco.javacpp;
+    requires org.bytedeco.opencv;
+    requires org.bytedeco.openblas;
+    requires org.bytedeco.ffmpeg;
 
 
     opens edu.image.majic to javafx.fxml;

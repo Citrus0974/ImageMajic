@@ -1,30 +1,26 @@
 package edu.image.majic.controller;
 
-import edu.image.majic.model.ImageModel;
+import edu.image.majic.model.FaceModel;
+import edu.image.majic.model.FaceModel.FaceProfile;
 import edu.image.majic.processor.VideoProcessor;
-import edu.image.majic.util.ImageUtils;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.DoubleProperty;
 import javafx.beans.property.SimpleDoubleProperty;
-import javafx.event.ActionEvent;
+import javafx.collections.FXCollections;
 import javafx.fxml.FXML;
-import javafx.geometry.Pos;
+import javafx.geometry.Insets;
 import javafx.scene.control.*;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.VBox;
 import javafx.stage.FileChooser;
-import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.converter.IntegerStringConverter;
-import org.opencv.core.Mat;
-import org.opencv.core.MatOfByte;
-import org.opencv.core.MatOfInt;
-import org.opencv.imgcodecs.Imgcodecs;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.Files;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 
 public class MainWindowController {
@@ -42,7 +38,8 @@ public class MainWindowController {
     private ScrollPane imageScrollPane;
 
 
-    private final VideoProcessor videoProcessor = new VideoProcessor();
+    private final FaceModel faceModel = new FaceModel();
+    private final VideoProcessor videoProcessor = new VideoProcessor(faceModel);
 
     private final DoubleProperty currentImageZoomProperty = new SimpleDoubleProperty(1.0);
     private double imageOriginalWidth = 0;
@@ -70,6 +67,20 @@ public class MainWindowController {
         });
 
         imageView.imageProperty().bind(videoProcessor.currentFrameProperty());
+        // новый источник видео - запомнить размер кадра и вписать в окно
+        videoProcessor.currentFrameProperty().addListener((obs, oldImg, img) -> {
+            if (img == null) return;
+            imageOriginalWidth = img.getWidth();
+            imageOriginalHeight = img.getHeight();
+            fitImageToViewport();
+            centerImageToViewport();
+        });
+        // пауза/продолжение по клику на кадре
+        imageView.setOnMouseClicked(e -> {
+            if (!e.isStillSincePress()) return;
+            if (videoProcessor.isPaused()) videoProcessor.play();
+            else videoProcessor.pause();
+        });
         cameraIdTextField.setTextFormatter(getDefaultNumberTextFormatter(10, 0));
     }
 
@@ -103,7 +114,7 @@ public class MainWindowController {
     public void onResetAll() {
 
         resetUiControls();
-        videoProcessor.clear();;
+        videoProcessor.clear();
         fitImageToViewport();
         centerImageToViewport();
     }
@@ -137,7 +148,7 @@ public class MainWindowController {
             }
             if (newText.matches("\\d+")) {
                 int value = Integer.parseInt(newText);
-                if (value >= 1 && value <= maxValue) {
+                if (value >= 0 && value <= maxValue) {
                     return change;
                 }
             }
@@ -284,19 +295,123 @@ public class MainWindowController {
     }
 
 
+    @FXML
     public void onRegisterFace() {
+        FileChooser chooser = createFileChooser("Select photo with one face", "../Photo",
+                new FileChooser.ExtensionFilter("Images", "*.png", "*.jpg", "*.jpeg", "*.bmp", "*.webp",
+                        "*.PNG", "*.JPG", "*.JPEG"));
+        File file = chooser.showOpenDialog(getWindow());
+        if (file == null) return;
 
+        String defaultName = file.getName().replaceFirst("\\.[^.]+$", "");
+        TextInputDialog nameDialog = new TextInputDialog(defaultName);
+        nameDialog.initOwner(getWindow());
+        nameDialog.setTitle("Register face");
+        nameDialog.setHeaderText("Enter the name for " + file.getName());
+        nameDialog.setContentText("Name:");
+        Optional<String> name = nameDialog.showAndWait();
+        if (name.isEmpty()) return;
+
+        try {
+            FaceProfile profile = faceModel.register(name.get(), file);
+            Alert alert = new Alert(Alert.AlertType.INFORMATION, "Face \"" + profile.name() + "\" saved to database");
+            alert.initOwner(getWindow());
+            alert.setHeaderText("Face registered");
+            alert.setGraphic(createThumbnail(profile, 112));
+            alert.showAndWait();
+        } catch (IllegalArgumentException e) {
+            showError("Invalid input", e.getMessage());
+        } catch (IOException e) {
+            showError("File error", e.getMessage());
+        }
     }
 
-    public void onOpenVideo() {
-
-    }
-
-    public void onOpenCamera( ) {
-        videoProcessor.loadCamera(Integer.parseInt(cameraIdTextField.getText()));
-    }
-
+    @FXML
     public void onListSavedFaces() {
+        ListView<FaceProfile> listView = new ListView<>(FXCollections.observableArrayList(faceModel.getProfiles()));
+        listView.setPrefSize(420, 500);
+        listView.setCellFactory(lv -> new ListCell<>() {
+            @Override
+            protected void updateItem(FaceProfile item, boolean empty) {
+                super.updateItem(item, empty);
+                if (empty || item == null) {
+                    setText(null);
+                    setGraphic(null);
+                } else {
+                    setText(item.name() + "\n(" + item.source() + ")");
+                    setGraphic(createThumbnail(item, 64));
+                }
+            }
+        });
 
+        Button deleteButton = new Button("Delete selected");
+        deleteButton.disableProperty().bind(listView.getSelectionModel().selectedItemProperty().isNull());
+        deleteButton.setOnAction(e -> {
+            FaceProfile selected = listView.getSelectionModel().getSelectedItem();
+            try {
+                faceModel.delete(selected);
+                listView.getItems().remove(selected);
+            } catch (IOException ex) {
+                showError("File error", ex.getMessage());
+            }
+        });
+
+        VBox content = new VBox(10, new Label("Saved faces: "), listView, deleteButton);
+        ((Label) content.getChildren().getFirst()).textProperty().bind(
+                Bindings.size(listView.getItems()).asString("Saved faces: %d"));
+        content.setPadding(new Insets(10));
+
+        Dialog<Void> dialog = new Dialog<>();
+        dialog.initOwner(getWindow());
+        dialog.setTitle("Face database");
+        dialog.getDialogPane().setContent(content);
+        dialog.getDialogPane().getButtonTypes().add(ButtonType.CLOSE);
+        dialog.showAndWait();
+    }
+
+    @FXML
+    public void onOpenVideo() {
+        FileChooser chooser = createFileChooser("Open video", "../Video",
+                new FileChooser.ExtensionFilter("Video", "*.mp4", "*.MP4", "*.avi", "*.mkv", "*.mov", "*.MOV", "*.webm"));
+        File file = chooser.showOpenDialog(getWindow());
+        if (file == null) return;
+        videoProcessor.loadFile(file);
+        videoProcessor.play();
+    }
+
+    @FXML
+    public void onOpenCamera() {
+        String text = cameraIdTextField.getText();
+        videoProcessor.loadCamera(text == null || text.isEmpty() ? 0 : Integer.parseInt(text));
+        videoProcessor.play();
+    }
+
+    private FileChooser createFileChooser(String title, String initialDir, FileChooser.ExtensionFilter filter) {
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle(title);
+        chooser.getExtensionFilters().addAll(filter, new FileChooser.ExtensionFilter("All files", "*.*"));
+        File dir = new File(initialDir);
+        if (dir.isDirectory()) chooser.setInitialDirectory(dir.getAbsoluteFile());
+        return chooser;
+    }
+
+    private ImageView createThumbnail(FaceProfile profile, int size) {
+        ImageView view = new ImageView();
+        File file = profile.thumbnail().toFile();
+        if (file.exists()) view.setImage(new Image(file.toURI().toString(), size, size, true, true));
+        view.setFitWidth(size);
+        view.setFitHeight(size);
+        return view;
+    }
+
+    private void showError(String header, String message) {
+        Alert alert = new Alert(Alert.AlertType.ERROR, message);
+        alert.initOwner(getWindow());
+        alert.setHeaderText(header);
+        alert.showAndWait();
+    }
+
+    private Window getWindow() {
+        return imageView.getScene().getWindow();
     }
 }
